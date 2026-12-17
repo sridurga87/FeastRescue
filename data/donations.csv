@@ -1,0 +1,26 @@
+donation_id,donor_name,event_type,food_type,quantity,location,latitude,longitude,prepared_at,pickup_deadline,handling_verified,packaging_verified,status
+D001,Demo Event Donor 1,Corporate Celebration,Rice and curry,87,Patamata,16.5,80.66,2026-12-17T08:13:42+05:30,2026-12-17T12:33:42+05:30,True,True,Available
+D002,Demo Event Donor 2,Christmas Gathering,Vegetarian meals,181,Governorpet,16.51,80.63,2026-12-17T07:53:42+05:30,2026-12-17T12:17:42+05:30,True,True,Available
+D003,Demo Event Donor 3,Winter Wedding,Rice and curry,89,Bhavanipuram,16.53,80.59,2026-12-17T08:11:42+05:30,2026-12-17T09:31:42+05:30,True,True,Available
+D004,Demo Event Donor 4,Christmas Gathering,Rice and curry,196,Kanuru,16.49,80.69,2026-12-17T05:45:42+05:30,2026-12-17T09:30:42+05:30,True,True,Available
+D005,Demo Event Donor 5,Family Function,Non-vegetarian meals,101,Kanuru,16.49,80.69,2026-12-17T06:32:42+05:30,2026-12-17T10:20:42+05:30,True,True,Available
+D006,Demo Event Donor 6,Family Function,Packed meals,101,Benz Circle,16.4995,80.648,2026-12-17T07:39:42+05:30,2026-12-17T12:22:42+05:30,True,True,Available
+D007,Demo Event Donor 7,Corporate Celebration,Vegetarian meals,53,Governorpet,16.51,80.63,2026-12-17T07:24:42+05:30,2026-12-17T12:39:42+05:30,False,True,Available
+D008,Demo Event Donor 8,Corporate Celebration,Non-vegetarian meals,97,Bhavanipuram,16.53,80.59,2026-12-17T07:55:42+05:30,2026-12-17T08:24:42+05:30,True,True,Available
+D009,Demo Event Donor 9,Winter Wedding,Breakfast meals,50,Benz Circle,16.4995,80.648,2026-12-17T06:22:42+05:30,2026-12-17T11:41:42+05:30,True,False,Available
+D010,Demo Event Donor 10,Christmas Gathering,Packed meals,177,Kanuru,16.49,80.69,2026-12-17T07:04:42+05:30,2026-12-17T12:04:42+05:30,True,True,Available
+D011,Demo Event Donor 11,Community Festival,Packed meals,50,Auto Nagar,16.505,80.67,2026-12-17T08:02:42+05:30,2026-12-17T09:35:42+05:30,True,True,Available
+D012,Demo Event Donor 12,Corporate Celebration,Breakfast meals,192,Auto Nagar,16.505,80.67,2026-12-17T07:54:42+05:30,2026-12-17T11:01:42+05:30,True,True,Available
+D013,Demo Event Donor 13,Corporate Celebration,Rice and curry,98,Moghalrajpuram,16.515,80.65,2026-12-17T07:38:42+05:30,2026-12-17T10:58:42+05:30,True,True,Available
+D014,Demo Event Donor 14,Community Festival,Non-vegetarian meals,92,Patamata,16.5,80.66,2026-12-17T05:44:42+05:30,2026-12-17T12:06:42+05:30,False,True,Available
+D015,Demo Event Donor 15,Corporate Celebration,Non-vegetarian meals,86,Governorpet,16.51,80.63,2026-12-17T06:21:42+05:30,2026-12-17T11:01:42+05:30,True,True,Available
+D016,Demo Event Donor 16,Winter Wedding,Packed meals,132,Moghalrajpuram,16.515,80.65,2026-12-17T08:05:42+05:30,2026-12-17T08:24:42+05:30,True,True,Available
+D017,Demo Event Donor 17,Christmas Gathering,Packed meals,84,Gunadala,16.53,80.665,2026-12-17T08:03:42+05:30,2026-12-17T10:18:42+05:30,True,True,Available
+D018,Demo Event Donor 18,Family Function,Rice and curry,97,One Town,16.52,80.61,2026-12-17T06:38:42+05:30,2026-12-17T12:08:42+05:30,True,False,Available
+D019,Demo Event Donor 19,Christmas Gathering,Non-vegetarian meals,97,Governorpet,16.51,80.63,2026-12-17T07:16:42+05:30,2026-12-17T12:34:42+05:30,True,True,Available
+D020,Demo Event Donor 20,Family Function,Packed meals,86,Poranki,16.48,80.71,2026-12-17T06:30:42+05:30,2026-12-17T11:53:42+05:30,True,True,Available
+D021,Demo Event Donor 21,Winter Wedding,Vegetarian meals,58,Governorpet,16.51,80.63,2026-12-17T06:09:42+05:30,2026-12-17T11:30:42+05:30,False,True,Available
+D022,Demo Event Donor 22,Family Function,Non-vegetarian meals,46,Governorpet,16.51,80.63,2026-12-17T05:39:42+05:30,2026-12-17T10:04:42+05:30,True,True,Available
+D023,Demo Event Donor 23,Family Function,Non-vegetarian meals,94,Bhavanipuram,16.53,80.59,2026-12-17T06:42:42+05:30,2026-12-17T11:56:42+05:30,True,True,Available
+D024,Demo Event Donor 24,Winter Wedding,Non-vegetarian meals,98,Kanuru,16.49,80.69,2026-12-17T08:17:42+05:30,2026-12-17T08:24:42+05:30,True,True,Available
+D025,Demo Event Donor 25,Family Function,Rice and curry,146,Moghalrajpuram,16.515,80.65,2026-12-17T07:51:42+05:30,2026-12-17T10:39:42+05:30,True,True,Available

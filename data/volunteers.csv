@@ -1,0 +1,13 @@
+volunteer_id,volunteer_name,location,latitude,longitude,vehicle_type,meal_capacity,available,status
+V001,Demo Volunteer 1,Auto Nagar,16.505,80.67,Car,150,True,Idle
+V002,Demo Volunteer 2,Gunadala,16.53,80.665,Auto,100,True,Idle
+V003,Demo Volunteer 3,Moghalrajpuram,16.515,80.65,Auto,100,True,Idle
+V004,Demo Volunteer 4,Kanuru,16.49,80.69,Auto,100,True,Idle
+V005,Demo Volunteer 5,Patamata,16.5,80.66,Bike,40,False,Unavailable
+V006,Demo Volunteer 6,Auto Nagar,16.505,80.67,Bike,40,True,Idle
+V007,Demo Volunteer 7,Moghalrajpuram,16.515,80.65,Bike,40,True,Idle
+V008,Demo Volunteer 8,Poranki,16.48,80.71,Car,150,True,Idle
+V009,Demo Volunteer 9,Auto Nagar,16.505,80.67,Car,150,True,Idle
+V010,Demo Volunteer 10,Auto Nagar,16.505,80.67,Bike,40,False,Unavailable
+V011,Demo Volunteer 11,Patamata,16.5,80.66,Car,150,True,Idle
+V012,Demo Volunteer 12,Benz Circle,16.4995,80.648,Bike,40,True,Idle
