@@ -1,0 +1,2 @@
+algorithm,eligible_supply,available_demand,allocated_meals,unallocated_supply,unmet_demand,supply_utilization_percent,demand_fulfillment_percent,total_distance_km,total_travel_minutes,volunteers_used,total_assignments,urgency_weighted_meals,execution_time_seconds,shelters_served,reference_time
+First-Come First-Served,1911,1304,539,1372,765,28.21,41.33,138.27,484.97,10,10,767,0.018804,5,2026-12-17T03:22:31.375792+00:00

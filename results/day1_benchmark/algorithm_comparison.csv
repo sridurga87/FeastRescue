@@ -1,0 +1,15 @@
+metric,baseline,optimized,difference,percentage_change
+eligible_supply,1911.0,1911.0,0.0,0.0
+available_demand,1304.0,1304.0,0.0,0.0
+allocated_meals,539.0,958.0,419.0,77.74
+unallocated_supply,1372.0,953.0,-419.0,-30.54
+unmet_demand,765.0,346.0,-419.0,-54.77
+supply_utilization_percent,28.21,50.13,21.92,77.7
+demand_fulfillment_percent,41.33,73.47,32.14,77.76
+total_distance_km,138.27,48.77,-89.5,-64.73
+total_travel_minutes,484.97,269.9,-215.07,-44.35
+volunteers_used,10.0,10.0,0.0,0.0
+total_assignments,10.0,10.0,0.0,0.0
+shelters_served,5.0,10.0,5.0,100.0
+urgency_weighted_meals,767.0,1258.0,491.0,64.02
+execution_time_seconds,0.018804,20.400145,20.381341,108388.33

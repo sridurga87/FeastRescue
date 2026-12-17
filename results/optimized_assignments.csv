@@ -1,0 +1,11 @@
+donation_id,shelter_id,volunteer_id,allocated_meals,distance_km,estimated_minutes,urgency,allocation_reason
+D025,S001,V009,122,5.38,25.77,Low,Globally optimized feasible match; Low urgency; Car capacity 150 meals; pickup deadline satisfied
+D017,S002,V012,40,5.0,27.0,High,Globally optimized feasible match; High urgency; Bike capacity 40 meals; pickup deadline satisfied
+D004,S003,V008,146,3.13,21.25,Low,Globally optimized feasible match; Low urgency; Car capacity 150 meals; pickup deadline satisfied
+D012,S004,V001,137,3.68,22.36,Low,Globally optimized feasible match; Low urgency; Car capacity 150 meals; pickup deadline satisfied
+D006,S006,V003,99,5.18,30.53,Low,Globally optimized feasible match; Low urgency; Auto capacity 100 meals; pickup deadline satisfied
+D005,S007,V004,100,5.98,32.94,Medium,Globally optimized feasible match; Medium urgency; Auto capacity 100 meals; pickup deadline satisfied
+D012,S008,V006,40,3.15,22.56,Medium,Globally optimized feasible match; Medium urgency; Bike capacity 40 meals; pickup deadline satisfied
+D017,S009,V007,40,3.0,22.21,High,Globally optimized feasible match; High urgency; Bike capacity 40 meals; pickup deadline satisfied
+D002,S011,V011,134,7.53,30.06,Low,Globally optimized feasible match; Low urgency; Car capacity 150 meals; pickup deadline satisfied
+D010,S015,V002,100,6.74,35.22,Low,Globally optimized feasible match; Low urgency; Auto capacity 100 meals; pickup deadline satisfied

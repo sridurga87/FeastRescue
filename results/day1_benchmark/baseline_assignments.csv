@@ -1,0 +1,11 @@
+donation_id,shelter_id,volunteer_id,allocated_meals,distance_km,estimated_minutes,urgency,allocation_reason
+D001,S001,V001,87,3.23,21.46,Low,First feasible sequential match
+D002,S001,V002,35,8.57,40.7,Low,First feasible sequential match
+D002,S002,V003,94,8.51,40.53,High,First feasible sequential match
+D002,S003,V004,52,17.61,67.83,Low,First feasible sequential match
+D003,S003,V006,40,26.68,79.03,Low,First feasible sequential match
+D003,S003,V007,40,23.61,71.66,Low,First feasible sequential match
+D003,S003,V009,9,26.68,68.36,Low,First feasible sequential match
+D004,S003,V008,5,3.13,21.25,Low,First feasible sequential match
+D004,S004,V011,137,11.14,37.29,Low,First feasible sequential match
+D004,S005,V012,40,9.11,36.86,Medium,First feasible sequential match
