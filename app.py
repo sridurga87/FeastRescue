@@ -20,6 +20,16 @@ from src.database import (
 from src.validator import validate_all_donations
 from src.baseline import baseline_allocate
 from src.allocator import optimized_allocate
+from src.utils import get_remaining_demand, is_shelter_available, is_volunteer_available
+from src.aws_database import (
+    check_aws_connection,
+    generate_id,
+    save_optimization_plan,
+    get_plan,
+    get_saved_plans,
+    get_saved_assignments,
+    get_operational_events,
+)
 
 
 # ==================================================
@@ -81,7 +91,7 @@ st.markdown("""
 <style>
 
 .block-container {
-    padding-top: 2rem;
+    padding-top: 4rem;
     padding-bottom: 3rem;
     max-width: 1450px;
 }
@@ -253,6 +263,137 @@ def load_saved_benchmark():
     return None, None
 
 
+@st.cache_data(ttl=10, show_spinner=False)
+def aws_health():
+    """Short-lived check so a disconnected local server does not block every interaction."""
+    return check_aws_connection()
+
+
+def load_demo_snapshot():
+    """Read the original synthetic CSVs at the archived benchmark time.
+
+    No SQLite rows, CSVs or benchmark files are modified.
+    """
+    baseline, optimized = load_saved_benchmark()
+    if baseline is None or optimized is None:
+        raise ValueError("The preserved Day 1 benchmark is missing.")
+    reference_time = pd.Timestamp(baseline["reference_time"])
+    if pd.isna(reference_time) or reference_time.tzinfo is None:
+        raise ValueError("The benchmark reference time is invalid.")
+    if reference_time != pd.Timestamp(optimized["reference_time"]):
+        raise ValueError("Benchmark timestamps do not match.")
+    frames = [
+        pd.read_csv(BASE_DIR / "data" / f"{table}.csv")
+        for table in ("donations", "shelters", "volunteers")
+    ]
+    return (*frames, reference_time.to_pydatetime())
+
+
+def persist_proposal(result):
+    """A stable ID per solver run prevents repeated writes on UI reruns."""
+    plan_id = result["plan_id"]
+    existing = get_plan(plan_id)
+    if existing is not None:
+        return existing["plan_id"]
+    try:
+        saved = save_optimization_plan(
+            baseline_metrics=result["baseline_metrics"],
+            optimized_metrics=result["optimized_metrics"],
+            assignments=result["optimized_plan"],
+            reference_time=result["reference_time"],
+            plan_id=plan_id,
+        )
+        if not saved.get("success"):
+            raise RuntimeError("Plan storage was not confirmed.")
+        return saved["plan_id"]
+    except Exception:
+        # If the server committed but the response was lost, recover by ID.
+        if get_plan(plan_id) is not None:
+            return plan_id
+        raise
+
+
+def render_aws_history():
+    page_header(
+        "AWS Rescue History",
+        "Persistent proposed plans, assignments and operational events."
+    )
+    st.caption("Amazon DynamoDB Local · 127.0.0.1:8000")
+    st.info("Saved plans are historical proposals, not reservations or deliveries.")
+    if not aws_connection["ready"]:
+        st.warning("Start DynamoDB Local in Terminal 2, then refresh the connection.")
+        return
+
+    try:
+        plans = get_saved_plans()
+        assignments = get_saved_assignments()
+        events = get_operational_events()
+    except Exception as error:
+        st.error(f"Unable to read DynamoDB: {error}")
+        return
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Saved plans", len(plans))
+    c2.metric("Proposed assignments", len(assignments))
+    c3.metric("Audit events", len(events))
+    plans_tab, events_tab = st.tabs(["Saved plans", "Operational events"])
+
+    with plans_tab:
+        if not plans:
+            st.info("Run optimization and save a proposed plan to populate this history.")
+        else:
+            summary = pd.DataFrame([
+                {
+                    "Plan ID": p["plan_id"],
+                    "Saved at (UTC)": p.get("created_at", ""),
+                    "Planning mode": p.get("optimized_metrics", {}).get("planning_mode", "Not recorded"),
+                    "Meals proposed": p.get("optimized_meals", 0),
+                    "Solver status": p.get("solver_status", "Unknown"),
+                    "Status": p.get("status", "PROPOSED"),
+                }
+                for p in plans
+            ])
+            st.dataframe(summary, use_container_width=True, hide_index=True)
+            by_id = {p["plan_id"]: p for p in plans}
+            selected = st.selectbox("Inspect a saved plan", list(by_id))
+            record = by_id[selected]
+            st.caption(f"Planning snapshot: {record.get('reference_time', 'Unknown')}")
+            st.caption(f"Mode: {record.get('optimized_metrics', {}).get('planning_mode', 'Not recorded')}")
+            baseline = record.get("baseline_metrics", {})
+            optimized = record.get("optimized_metrics", {})
+            required = {"allocated_meals", "total_distance_km"}
+            if required <= baseline.keys() and required <= optimized.keys():
+                show_comparison(baseline, optimized)
+            selected_rows = pd.DataFrame([
+                a for a in assignments if a.get("plan_id") == selected
+            ])
+            st.subheader("Saved proposed assignments")
+            if selected_rows.empty:
+                st.info("No assignments were stored for this plan.")
+            else:
+                st.dataframe(selected_rows, use_container_width=True, hide_index=True)
+                st.download_button(
+                    "Download saved assignments",
+                    selected_rows.to_csv(index=False),
+                    file_name="saved_rescue_assignments.csv",
+                    mime="text/csv",
+                )
+
+    with events_tab:
+        if not events:
+            st.info("No operational events have been recorded.")
+        else:
+            event_rows = pd.DataFrame([
+                {**e, "details": str(e.get("details", {}))}
+                for e in events
+            ])
+            st.dataframe(event_rows, use_container_width=True, hide_index=True)
+            st.download_button(
+                "Download event log", event_rows.to_csv(index=False),
+                file_name="feastrescue_events.csv", mime="text/csv"
+            )
+
+
 def show_comparison(baseline, optimized):
 
     baseline_meals = baseline["allocated_meals"]
@@ -378,6 +519,7 @@ with st.sidebar:
             "Optimization",
             "Deliveries",
             "Impact Analytics",
+            "AWS Rescue History",
             "About Project",
         ],
         label_visibility="collapsed"
@@ -389,7 +531,19 @@ with st.sidebar:
 
     st.caption("Winter Hacks 2026")
 
-    st.success("Local database connected")
+    st.success("SQLite connected")
+
+    if st.button("Refresh AWS connection", use_container_width=True):
+        aws_health.clear()
+    aws_connection = aws_health()
+
+    if aws_connection["ready"]:
+        st.success("DynamoDB Local connected")
+    elif aws_connection["connected"]:
+        st.warning("DynamoDB tables missing")
+    else:
+        st.warning("DynamoDB Local offline")
+    st.caption("Local AWS endpoint · no cloud deployment")
 
     st.caption(
         datetime.now(IST).strftime(
@@ -981,27 +1135,53 @@ elif page == "Optimization":
         "and declared pickup deadlines."
     )
 
-    c1, c2, c3 = st.columns(3)
-
-    c1.metric(
-        "Eligible meals",
-        int(eligible_donations["quantity"].sum())
+    mode = st.radio(
+        "Planning scenario",
+        ["Live database", "Day 1 synthetic replay"],
+        on_change=invalidate_plan,
     )
-
-    c2.metric(
-        "Registered shelter demand",
-        int(shelters["meal_demand"].sum())
+    planning_mode = mode
+    scenario_ready = True
+    current_donations, current_shelters, current_volunteers = (
+        donations, shelters, volunteers
     )
+    reference_time = now
 
-    c3.metric(
-        "Available idle volunteers",
-        int(
-            (
-                (volunteers["available"] == 1)
-                & (volunteers["status"] == "Idle")
-            ).sum()
+    if mode == "Day 1 synthetic replay":
+        st.warning(
+            "SIMULATION ONLY: Replays the original synthetic CSV data "
+            "at the preserved Day 1 benchmark time. No live records "
+            "or deadlines are modified. These plans must not be dispatched."
         )
+        try:
+            (current_donations, current_shelters, current_volunteers,
+             reference_time) = load_demo_snapshot()
+            st.caption(f"Simulation reference time: {reference_time.isoformat()}")
+        except Exception as error:
+            scenario_ready = False
+            st.error(f"Demo snapshot unavailable: {error}")
+    else:
+        st.caption("Uses actual current time and records from SQLite.")
+
+    scenario_validation = validate_all_donations(
+        current_donations, current_time=reference_time
     )
+    scenario_eligible = current_donations[
+        current_donations["donation_id"].isin(
+            scenario_validation.loc[scenario_validation["eligible"], "donation_id"]
+        )
+    ]
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Eligible meals", int(scenario_eligible["quantity"].sum()))
+    c2.metric("Available shelter demand", sum(
+        get_remaining_demand(row) for _, row in current_shelters.iterrows()
+        if is_shelter_available(row)
+    ))
+    c3.metric("Available idle volunteers", sum(
+        is_volunteer_available(row) for _, row in current_volunteers.iterrows()
+    ))
+    if scenario_eligible.empty and mode == "Live database":
+        st.info("No live donations are currently eligible. Select Day 1 synthetic replay to demonstrate the optimizer.")
 
     time_limit = st.slider(
         "Optimization search limit (seconds)",
@@ -1014,20 +1194,16 @@ elif page == "Optimization":
     if st.button(
         "Run Intelligent Optimization",
         type="primary",
-        use_container_width=True
+        use_container_width=True,
+        disabled=not scenario_ready,
     ):
 
         with st.spinner(
             "Evaluating feasible rescue assignments..."
         ):
 
-            reference_time = datetime.now(
-                timezone.utc
-            )
-
-            current_donations = get_donations()
-            current_shelters = get_shelters()
-            current_volunteers = get_volunteers()
+            # Both solvers use the same scenario and reference timestamp.
+            invalidate_plan()
 
             baseline_plan, baseline_metrics = (
                 baseline_allocate(
@@ -1048,7 +1224,13 @@ elif page == "Optimization":
                 )
             )
 
+            baseline_metrics["planning_mode"] = planning_mode
+            optimized_metrics["planning_mode"] = planning_mode
+
             st.session_state.allocation_results = {
+                "plan_id": generate_id("PLAN"),
+                "planning_mode": planning_mode,
+                "saved": False,
                 "baseline_plan": baseline_plan,
                 "baseline_metrics": baseline_metrics,
                 "optimized_plan": optimized_plan,
@@ -1060,7 +1242,7 @@ elif page == "Optimization":
 
     result = st.session_state.allocation_results
 
-    if result is not None:
+    if result is not None and result.get("planning_mode") == planning_mode:
 
         baseline = result["baseline_metrics"]
         optimized = result["optimized_metrics"]
@@ -1087,8 +1269,8 @@ elif page == "Optimization":
             )
 
         st.caption(
-            f"Planning snapshot: "
-            f"{result['reference_time']}"
+            f"Planning mode: {result['planning_mode']} | "
+            f"Snapshot: {result['reference_time']}"
         )
 
         show_comparison(baseline, optimized)
@@ -1137,10 +1319,28 @@ elif page == "Optimization":
 
             st.download_button(
                 "Download Optimized Rescue Plan",
-                plan.to_csv(index=False),
+                plan.assign(
+                    planning_mode=result["planning_mode"],
+                    reference_time=result["reference_time"]
+                ).to_csv(index=False),
                 file_name="feastrescue_plan.csv",
                 mime="text/csv"
             )
+
+        st.subheader("Save proposed plan to AWS")
+        if result.get("saved"):
+            st.success(f"Saved to DynamoDB Local: {result['plan_id']}")
+        elif not aws_connection["ready"]:
+            st.warning("DynamoDB Local is unavailable. You can still download this proposal.")
+        elif plan.empty or status not in ("FEASIBLE", "OPTIMAL"):
+            st.info("Only non-empty feasible proposals can be saved.")
+        elif st.button("Save proposed plan to DynamoDB", type="primary", use_container_width=True):
+            try:
+                persist_proposal(result)
+                result["saved"] = True
+                st.rerun()
+            except Exception as error:
+                st.error(f"Unable to confirm plan storage: {error}. Refresh AWS connection and retry.")
 
         st.caption(
             "This is a proposed plan. No assignments "
@@ -1264,6 +1464,10 @@ elif page == "Impact Analytics":
 # ABOUT PAGE
 # ==================================================
 
+elif page == "AWS Rescue History":
+    render_aws_history()
+
+
 elif page == "About Project":
 
     page_header(
@@ -1296,7 +1500,9 @@ elif page == "About Project":
     - Python
     - Streamlit
     - Google OR-Tools CP-SAT
-    - SQLite
+    - SQLite (registration records)
+    - Amazon DynamoDB Local and Boto3 (proposed plans and audit history)
+    - Amazon Corretto (local database runtime)
     - Pandas
     - Plotly
     - Pytest
@@ -1308,7 +1514,7 @@ elif page == "About Project":
     - Donation eligibility validation
     - Baseline allocation algorithm
     - Advanced optimization algorithm
-    - 49 passing backend tests
+    - 49 core backend tests and 18 AWS integration tests passed in local testing
     - Explainable allocation decisions
 
     ### Limitations
@@ -1318,8 +1524,10 @@ elif page == "About Project":
     Eligibility checks do not certify food safety.
     Proposed allocations are not confirmed deliveries.
 
-    AWS integration and transactional delivery
-    management are currently under development.
+    The AWS integration uses DynamoDB Local, not a deployed AWS cloud service.
+    Synthetic replay uses an archived reference time; it is not a live food
+    availability assessment. Delivery reservations, dispatch and reallocation
+    are still under development.
 
     ### AI assistance disclosure
 
