@@ -1,5 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from contextlib import closing
+import sqlite3
+import uuid
 
 import pandas as pd
 import plotly.express as px
@@ -8,6 +11,8 @@ import streamlit as st
 
 from src.database import (
     seed_database,
+    get_connection,
+    DB_PATH,
     get_donations,
     get_shelters,
     get_volunteers,
@@ -21,6 +26,9 @@ from src.validator import validate_all_donations
 from src.baseline import baseline_allocate
 from src.allocator import optimized_allocate
 from src.utils import get_remaining_demand, is_shelter_available, is_volunteer_available
+from src.delivery_manager import (
+    get_planning_snapshot, reserve_plan, update_delivery, get_delivery_events,
+)
 from src.aws_database import (
     check_aws_connection,
     generate_id,
@@ -287,6 +295,67 @@ def load_demo_snapshot():
         for table in ("donations", "shelters", "volunteers")
     ]
     return (*frames, reference_time.to_pydatetime())
+
+
+def create_delivery_sandbox():
+    """Copy ONLY table schemas and synthetic CSV data into a new database."""
+    d, s, v, archived_time = load_demo_snapshot()
+    anchor = datetime.now(timezone.utc)
+    shift = pd.Timestamp(anchor) - pd.Timestamp(archived_time)
+    for column in ("prepared_at", "pickup_deadline"):
+        timestamps = pd.to_datetime(d[column], utc=True, errors="raise")
+        d[column] = (timestamps + shift).map(lambda stamp: stamp.isoformat())
+    sandbox_id = uuid.uuid4().hex
+    path = BASE_DIR / "data" / f"delivery_sandbox_{sandbox_id}.db"
+    if path.exists() or path.resolve() == Path(DB_PATH).resolve():
+        raise ValueError("Sandbox path collision.")
+    try:
+        with closing(get_connection()) as source, closing(sqlite3.connect(path)) as target:
+            target.execute("PRAGMA foreign_keys = ON")
+            for name in ("donations", "shelters", "volunteers", "assignments"):
+                row = source.execute(
+                    "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (name,)
+                ).fetchone()
+                if not row or not row[0]:
+                    raise ValueError(f"Missing core schema: {name}")
+                target.execute(row[0])
+            for name, data in (("donations", d), ("shelters", s), ("volunteers", v)):
+                data.to_sql(name, target, if_exists="append", index=False)
+            target.commit()
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    return {"id": sandbox_id, "path": str(path), "created_at": anchor.isoformat()}
+
+
+def sandbox_db():
+    """Only use the current session's explicitly isolated synthetic database."""
+    info = st.session_state.get("delivery_sandbox")
+    if not info:
+        raise ValueError("Create a delivery sandbox first.")
+    expected = (BASE_DIR / "data" / f"delivery_sandbox_{info['id']}.db").resolve()
+    path = Path(info["path"]).resolve()
+    if path != expected or path == Path(DB_PATH).resolve() or not path.is_file():
+        raise ValueError("Invalid or missing sandbox database.")
+    return path
+
+
+def sandbox_controls():
+    st.warning("SIMULATION ONLY — no real pickups or deliveries. Inventory and status changes stay in a separate synthetic database.")
+    info = st.session_state.get("delivery_sandbox")
+    if info:
+        st.caption(f"Sandbox created: {info['created_at']} | ID: {info['id'][:8]}")
+    if st.button("Create new synthetic delivery sandbox", use_container_width=True):
+        try:
+            st.session_state.delivery_sandbox = create_delivery_sandbox()
+            invalidate_plan()
+            st.rerun()
+        except Exception as error:
+            st.error(f"Sandbox creation failed: {error}")
+    if not st.session_state.get("delivery_sandbox"):
+        st.info("Create a sandbox above to start the simulated workflow.")
+        return False
+    return True
 
 
 def persist_proposal(result):
@@ -1137,7 +1206,7 @@ elif page == "Optimization":
 
     mode = st.radio(
         "Planning scenario",
-        ["Live database", "Day 1 synthetic replay"],
+        ["Live database", "Day 1 synthetic replay", "Delivery sandbox"],
         on_change=invalidate_plan,
     )
     planning_mode = mode
@@ -1146,6 +1215,8 @@ elif page == "Optimization":
         donations, shelters, volunteers
     )
     reference_time = now
+    selected_db = None
+    sandbox_id = None
 
     if mode == "Day 1 synthetic replay":
         st.warning(
@@ -1160,8 +1231,25 @@ elif page == "Optimization":
         except Exception as error:
             scenario_ready = False
             st.error(f"Demo snapshot unavailable: {error}")
+    elif mode == "Delivery sandbox":
+        if not sandbox_controls():
+            st.stop()
+        try:
+            selected_db = sandbox_db()
+            sandbox_id = st.session_state.delivery_sandbox["id"]
+            current_donations, current_shelters, current_volunteers = get_planning_snapshot(selected_db)
+            reference_time = datetime.now(timezone.utc)
+        except Exception as error:
+            st.error(f"Unable to load sandbox: {error}")
+            st.stop()
     else:
-        st.caption("Uses actual current time and records from SQLite.")
+        st.caption("Current SQLite inventory, excluding reserved or delivered resources.")
+        try:
+            current_donations, current_shelters, current_volunteers = get_planning_snapshot()
+            reference_time = datetime.now(timezone.utc)
+        except Exception as error:
+            st.error(f"Unable to load current inventory: {error}")
+            st.stop()
 
     scenario_validation = validate_all_donations(
         current_donations, current_time=reference_time
@@ -1181,7 +1269,7 @@ elif page == "Optimization":
         is_volunteer_available(row) for _, row in current_volunteers.iterrows()
     ))
     if scenario_eligible.empty and mode == "Live database":
-        st.info("No live donations are currently eligible. Select Day 1 synthetic replay to demonstrate the optimizer.")
+        st.info("No live donations are currently eligible. Choose Delivery sandbox to demonstrate the full delivery workflow.")
 
     time_limit = st.slider(
         "Optimization search limit (seconds)",
@@ -1226,11 +1314,16 @@ elif page == "Optimization":
 
             baseline_metrics["planning_mode"] = planning_mode
             optimized_metrics["planning_mode"] = planning_mode
+            if sandbox_id:
+                baseline_metrics["sandbox_id"] = sandbox_id
+                optimized_metrics["sandbox_id"] = sandbox_id
 
             st.session_state.allocation_results = {
                 "plan_id": generate_id("PLAN"),
                 "planning_mode": planning_mode,
                 "saved": False,
+                "reserved": False,
+                "sandbox_id": sandbox_id,
                 "baseline_plan": baseline_plan,
                 "baseline_metrics": baseline_metrics,
                 "optimized_plan": optimized_plan,
@@ -1242,7 +1335,8 @@ elif page == "Optimization":
 
     result = st.session_state.allocation_results
 
-    if result is not None and result.get("planning_mode") == planning_mode:
+    if (result is not None and result.get("planning_mode") == planning_mode
+        and result.get("sandbox_id") == sandbox_id and scenario_ready):
 
         baseline = result["baseline_metrics"]
         optimized = result["optimized_metrics"]
@@ -1342,11 +1436,30 @@ elif page == "Optimization":
             except Exception as error:
                 st.error(f"Unable to confirm plan storage: {error}. Refresh AWS connection and retry.")
 
-        st.caption(
-            "This is a proposed plan. No assignments "
-            "have been reserved or dispatched. "
-            "Revalidation is required before dispatch."
-        )
+        st.subheader("Reserve delivery assignments")
+        if result.get("reserved"):
+            st.success("Assignments reserved. Open Deliveries and select the matching workspace.")
+        elif mode == "Day 1 synthetic replay":
+            st.info("Historical proposals cannot reserve resources. Use Delivery sandbox instead.")
+        elif plan.empty or status not in ("FEASIBLE", "OPTIMAL"):
+            st.info("A non-empty feasible proposal is required.")
+        else:
+            st.caption("Reservation rechecks current records and pickup feasibility in a single SQLite transaction.")
+            if st.button("Reserve assignments" + (" (simulation)" if sandbox_id else ""),
+                         use_container_width=True):
+                try:
+                    # The tested core accepts current database proposals only.
+                    # In the sandbox this explicitly points to the separate current synthetic database,
+                    # never to live SQLite. Historical replay is blocked above.
+                    ids = reserve_plan(
+                        result["plan_id"], plan, "Live database", db_path=selected_db
+                    )
+                    result["reserved"] = True
+                    result["reservation_count"] = len(ids)
+                    st.rerun()
+                except Exception as error:
+                    st.error(f"Reservation rejected: {error}. Run a fresh optimization if resources changed.")
+        st.caption("DynamoDB archives the original proposal; SQLite controls reservations and delivery status. They are not one cross-database transaction.")
 
 
 # ==================================================
@@ -1360,27 +1473,77 @@ elif page == "Deliveries":
         "Track committed food rescue assignments."
     )
 
-    assignments = get_assignments()
-
-    if assignments.empty:
-
-        st.info(
-            "No committed delivery assignments yet."
-        )
-
-    else:
-
-        st.dataframe(
-            assignments,
-            use_container_width=True,
-            hide_index=True
-        )
-
-    st.caption(
-        "Assignment reservation, delivery status "
-        "updates and cancellation-based reallocation "
-        "will be enabled in the next development phase."
+    delivery_mode = st.radio(
+        "Delivery workspace", ["Live database", "Delivery sandbox"],
+        index=1 if st.session_state.get("delivery_sandbox") else 0,
     )
+    delivery_db = None
+    if delivery_mode == "Delivery sandbox":
+        if not sandbox_controls():
+            st.stop()
+        try:
+            delivery_db = sandbox_db()
+            with closing(sqlite3.connect(delivery_db)) as conn:
+                assignments = pd.read_sql_query("SELECT * FROM assignments", conn)
+        except Exception as error:
+            st.error(f"Unable to read sandbox: {error}")
+            st.stop()
+    else:
+        assignments = get_assignments()
+
+    if st.session_state.get("delivery_notice"):
+        st.success(st.session_state.pop("delivery_notice"))
+    if assignments.empty:
+        st.info("No reserved assignments. Go to Optimization, generate a plan in this workspace, and reserve it.")
+    else:
+        cols = st.columns(4)
+        for col, label in zip(cols, ["Reserved", "Picked Up", "Delivered", "Cancelled"]):
+            col.metric(label, int((assignments["status"] == label).sum()))
+        delivered = assignments.loc[assignments["status"] == "Delivered", "allocated_meals"].sum()
+        st.metric("Simulated meals delivered" if delivery_db else "Recorded meals delivered", int(delivered))
+        statuses = ["All", "Reserved", "Picked Up", "Delivered", "Cancelled"]
+        filter_status = st.selectbox("Filter delivery records", statuses)
+        visible = assignments if filter_status == "All" else assignments[assignments["status"] == filter_status]
+        st.dataframe(visible, use_container_width=True, hide_index=True)
+        active = assignments[assignments["status"].isin(["Reserved", "Picked Up"])]
+        if not active.empty:
+            st.subheader("Update an assignment")
+            selected = st.selectbox("Assignment", active["assignment_id"].tolist())
+            assignment = active.loc[active["assignment_id"] == selected].iloc[0]
+            st.write(f"{assignment['donation_id']} → {assignment['shelter_id']} | "
+                     f"Volunteer {assignment['volunteer_id']} | {assignment['allocated_meals']} meals")
+            available_actions = ["Picked Up", "Cancelled"] if assignment["status"] == "Reserved" else ["Delivered"]
+            action = st.selectbox("Next status", available_actions)
+            verified = st.checkbox("Confirm this simulated status change" if delivery_db else
+                                   "Confirm the actual operation and required human checks",
+                                   key=f"confirm_{selected}_{action}")
+            if st.button("Update delivery status", type="primary", disabled=not verified):
+                try:
+                    update_delivery(selected, action, db_path=delivery_db)
+                    invalidate_plan()
+                    st.session_state.delivery_notice = f"{selected}: {action}. " + (
+                        "Resources released. Return to Optimization in the same workspace for a fresh allocation."
+                        if action == "Cancelled" else "Status recorded.")
+                    st.rerun()
+                except Exception as error:
+                    st.error(f"Status update rejected: {error}")
+        st.download_button("Download delivery records", assignments.assign(
+            workspace=delivery_mode
+        ).to_csv(index=False), "feastrescue_deliveries.csv", "text/csv")
+
+    st.subheader("Delivery audit log")
+    try:
+        events = get_delivery_events(delivery_db)
+        if events.empty:
+            st.info("No delivery events yet.")
+        else:
+            st.dataframe(events, hide_index=True, use_container_width=True)
+            st.download_button("Download delivery audit", events.assign(
+                workspace=delivery_mode
+            ).to_csv(index=False), "feastrescue_delivery_audit.csv", "text/csv")
+    except Exception as error:
+        st.error(f"Unable to read delivery audit: {error}")
+    st.caption("Delivery state and audit log are stored transactionally in the selected SQLite database. AWS delivery-event synchronization is pending.")
 
 
 # ==================================================
@@ -1514,7 +1677,7 @@ elif page == "About Project":
     - Donation eligibility validation
     - Baseline allocation algorithm
     - Advanced optimization algorithm
-    - 49 core backend tests and 18 AWS integration tests passed in local testing
+    - 49 core backend, 18 AWS integration and 15 delivery tests passed in local testing
     - Explainable allocation decisions
 
     ### Limitations
@@ -1526,8 +1689,9 @@ elif page == "About Project":
 
     The AWS integration uses DynamoDB Local, not a deployed AWS cloud service.
     Synthetic replay uses an archived reference time; it is not a live food
-    availability assessment. Delivery reservations, dispatch and reallocation
-    are still under development.
+    availability assessment. The separate delivery sandbox simulates the
+    lifecycle without changing live inventory. Delivery transactions and
+    audit logs use SQLite; DynamoDB delivery-event synchronization is pending.
 
     ### AI assistance disclosure
 
