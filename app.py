@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from contextlib import closing
 import sqlite3
+import re
 import uuid
 
 import pandas as pd
@@ -29,6 +30,7 @@ from src.utils import get_remaining_demand, is_shelter_available, is_volunteer_a
 from src.delivery_manager import (
     get_planning_snapshot, reserve_plan, update_delivery, get_delivery_events,
 )
+from src.delivery_sync import sync_delivery_events
 from src.aws_database import (
     check_aws_connection,
     generate_id,
@@ -345,6 +347,23 @@ def sandbox_controls():
     info = st.session_state.get("delivery_sandbox")
     if info:
         st.caption(f"Sandbox created: {info['created_at']} | ID: {info['id'][:8]}")
+    # Reopen a previously created sandbox after restarting Streamlit.
+    candidates = {}
+    for path in (BASE_DIR / "data").glob("delivery_sandbox_*.db"):
+        match = re.fullmatch(r"delivery_sandbox_([0-9a-f]{32})\.db", path.name)
+        if match and path.is_file() and not path.is_symlink() and path.resolve() != Path(DB_PATH).resolve():
+            candidates[match.group(1)] = path
+    if candidates:
+        ordered = sorted(candidates, key=lambda key: candidates[key].stat().st_mtime, reverse=True)
+        selected = st.selectbox("Existing delivery sandbox", ordered,
+                                format_func=lambda key: f"{key[:8]} · {datetime.fromtimestamp(candidates[key].stat().st_mtime).strftime('%Y-%m-%d %H:%M')}")
+        if st.button("Open selected sandbox"):
+            st.session_state.delivery_sandbox = {
+                "id": selected, "path": str(candidates[selected]),
+                "created_at": "Previously created (reopened)",
+            }
+            invalidate_plan()
+            st.rerun()
     if st.button("Create new synthetic delivery sandbox", use_container_width=True):
         try:
             st.session_state.delivery_sandbox = create_delivery_sandbox()
@@ -452,9 +471,17 @@ def render_aws_history():
         if not events:
             st.info("No operational events have been recorded.")
         else:
+            event_filter = st.selectbox("Event category", ["All events", "Plan events", "Delivery events"])
+            filtered_events = [
+                e for e in events
+                if event_filter == "All events"
+                or (event_filter == "Delivery events" and e.get("event_type", "").startswith("DELIVERY_"))
+                or (event_filter == "Plan events" and not e.get("event_type", "").startswith("DELIVERY_"))
+            ]
             event_rows = pd.DataFrame([
-                {**e, "details": str(e.get("details", {}))}
-                for e in events
+                {**e, "workspace": e.get("details", {}).get("workspace", ""),
+                 "details": str(e.get("details", {}))}
+                for e in filtered_events
             ])
             st.dataframe(event_rows, use_container_width=True, hide_index=True)
             st.download_button(
@@ -1543,7 +1570,31 @@ elif page == "Deliveries":
             ).to_csv(index=False), "feastrescue_delivery_audit.csv", "text/csv")
     except Exception as error:
         st.error(f"Unable to read delivery audit: {error}")
-    st.caption("Delivery state and audit log are stored transactionally in the selected SQLite database. AWS delivery-event synchronization is pending.")
+    st.caption("Delivery state and audit log are committed together in SQLite. Export copies to DynamoDB Local for persistent AWS audit history.")
+    st.subheader("AWS delivery audit synchronization")
+    st.caption("Retry-safe export for this workspace. It does not change inventory, assignment status, or the archived proposal.")
+    if not aws_connection["ready"]:
+        st.warning("DynamoDB Local is unavailable. Local events remain saved; reconnect and retry.")
+    elif st.button("Sync delivery audit to DynamoDB", type="primary"):
+        try:
+            committed_events = get_delivery_events(delivery_db)
+            result = sync_delivery_events(
+                committed_events, delivery_mode,
+                st.session_state.delivery_sandbox["id"] if delivery_db else None,
+            )
+            a, b, c = st.columns(3)
+            a.metric("Newly exported", result["inserted"])
+            b.metric("Already synchronized", result["already_synced"])
+            c.metric("Unconfirmed", len(result["failed"]))
+            if result["failed"]:
+                st.warning("Some records were not confirmed. Local events remain intact. Retry after resolving the error.")
+                st.dataframe(pd.DataFrame(result["failed"]), hide_index=True, use_container_width=True)
+            elif result["total"]:
+                st.success("All delivery events in this snapshot are confirmed in DynamoDB Local.")
+            else:
+                st.info("There are no committed events to export.")
+        except Exception as error:
+            st.error(f"Export not confirmed: {error}. Local records remain saved. Retry after reconnecting.")
 
 
 # ==================================================
