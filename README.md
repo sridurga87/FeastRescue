@@ -28,26 +28,7 @@ FeastRescue addresses this coordination problem with eligibility checks, constra
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    U["Organizer · Streamlit dashboard"] --> S["SQLite · registration and resource state"]
-    U --> V["Eligibility checks and snapshot"]
-    S --> V
-    V --> B["First-come-first-served baseline"]
-    V --> O["OR-Tools CP-SAT solver"]
-    B --> C["Compare plans and estimated impact"]
-    O --> C
-    C --> A["Proposed rescue plan"]
-    A -->|Boto3 transaction| P["DynamoDB Local · plan and assignment archive"]
-    A -->|Revalidate and reserve| R["SQLite transactional delivery manager"]
-    R --> S
-    R --> E["SQLite committed delivery audit"]
-    E -->|Explicit retry-safe export via Boto3| D["DynamoDB Local · event history"]
-    P --> H["AWS Rescue History"]
-    D --> H
-    J["Amazon Corretto · Java runtime"] -. runs .-> P
-    J -. runs .-> D
-```
+![FeastRescue system architecture](docs/architecture.png)
 
 SQLite is the source of truth for reservations, resource commitments and delivery status. DynamoDB Local is the persistent proposal and audit archive. An AWS export failure does not roll back an already committed SQLite operation. Export can be retried using stable event keys and conditional writes; an existing record is accepted only if it matches the original event.
 
