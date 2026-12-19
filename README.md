@@ -200,7 +200,7 @@ Reopen an existing sandbox after restarting Streamlit using the workspace select
 
 ## AI assistance and attribution
 
-ChatGPT was used for ideation and development guidance, code generation and revision, troubleshooting, documentation assistance and technical explanations. The individual participant reviews, executes, tests and integrates the implementation. The project uses third-party libraries and AWS tools listed above under their respective licenses.
+ChatGPT was used for development guidance, code error detection and revision, troubleshooting and technical explanations. The individual participant reviews, writes code, checks for errors, executes, tests and integrates the implementation. The project uses third-party libraries and AWS tools listed above under their respective licenses.
 
 **Team:** WinterNova · Solo participant  
 **Repository:** https://github.com/sridurga87/FeastRescue
