@@ -1728,7 +1728,7 @@ elif page == "About Project":
     - Donation eligibility validation
     - Baseline allocation algorithm
     - Advanced optimization algorithm
-    - 49 core backend, 18 AWS integration and 15 delivery tests passed in local testing
+    - 89 automated tests passed in local testing (49 core, 18 AWS, 15 delivery and 7 audit-export tests)
     - Explainable allocation decisions
 
     ### Limitations
@@ -1742,7 +1742,8 @@ elif page == "About Project":
     Synthetic replay uses an archived reference time; it is not a live food
     availability assessment. The separate delivery sandbox simulates the
     lifecycle without changing live inventory. Delivery transactions and
-    audit logs use SQLite; DynamoDB delivery-event synchronization is pending.
+    audit logs use SQLite; an explicit retry-safe export copies committed delivery
+    events to DynamoDB Local. The databases are not one distributed transaction.
 
     ### AI assistance disclosure
 
